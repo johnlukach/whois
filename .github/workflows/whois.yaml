@@ -1,0 +1,25 @@
+name: whois
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '0 2 1 * *'
+jobs:
+  deploy:
+    runs-on:
+      - codebuild-whois-${{ github.run_id }}-${{ github.run_attempt }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.ROLE }}
+          aws-region: us-east-1
+      - run: npm install -g aws-cdk
+      - run: python -m pip install -r requirements.txt boto3 'whoisit==4.1.0'
+      - run: python -m unittest discover -s tests
+      - run: cdk deploy --all --context enable_replication=true --require-approval never
