@@ -58,6 +58,77 @@ class SubmitterTests(unittest.TestCase):
 
 
 class ResolverTests(unittest.TestCase):
+    def test_nameserver_case_is_ignored_without_losing_address_changes(self):
+        first = {"data": {"nameservers": ["NS.EXAMPLE.COM"],
+                          "nameserver_ips": {"NS.EXAMPLE.COM": ["192.0.2.1"]}}}
+        second = {"data": {"nameservers": ["ns.example.com"],
+                           "nameserver_ips": {"ns.example.com": ["192.0.2.1"]}}}
+        self.assertEqual(resolver.comparison_digest(first), resolver.comparison_digest(second))
+        second["data"]["nameserver_ips"]["ns.example.com"] = ["192.0.2.2"]
+        self.assertNotEqual(resolver.comparison_digest(first), resolver.comparison_digest(second))
+        collision = {"data": {"nameserver_ips": {
+            "NS.EXAMPLE.COM": ["192.0.2.1"], "ns.example.com": ["192.0.2.2"]}}}
+        self.assertNotEqual(resolver.comparison_digest(second), resolver.comparison_digest(collision))
+
+    def test_contact_reordering_and_derived_primary_are_ignored(self):
+        from whoisit.parser import parse_vcard
+
+        entries = [
+            ["email", {}, "text", "a@example.com"], ["email", {}, "text", "b@example.com"],
+            ["tel", {}, "text", "+1.111"], ["tel", {}, "text", "+1.222"],
+        ]
+        first = {"data": {"entities": {"registrar": [parse_vcard(["vcard", entries])]}}}
+        second = {"data": {"entities": {"registrar": [parse_vcard(["vcard", list(reversed(entries))])]}}}
+        self.assertEqual(resolver.comparison_digest(first), resolver.comparison_digest(second))
+        self.assertNotEqual(first, second)
+        second["data"]["entities"]["registrar"][0]["emails"].pop()
+        self.assertNotEqual(resolver.comparison_digest(first), resolver.comparison_digest(second))
+
+    def test_equivalent_aware_timestamps_compare_as_utc(self):
+        utc = datetime.timezone.utc
+        east = datetime.timezone(datetime.timedelta(hours=-5))
+        first = {"data": {
+            "registration_date": datetime.datetime(2020, 1, 1, tzinfo=utc),
+            "events": [{"action": "registration", "date": "2020-01-01T00:00:00+00:00"}],
+        }}
+        second = {"data": {
+            "registration_date": "2019-12-31T19:00:00-05:00",
+            "events": [{"action": "registration", "date": datetime.datetime(2019, 12, 31, 19, tzinfo=east)}],
+        }}
+        self.assertEqual(resolver.comparison_digest(first), resolver.comparison_digest(second))
+        second["data"]["registration_date"] = "2019-12-31T19:01:00-05:00"
+        self.assertNotEqual(resolver.comparison_digest(first), resolver.comparison_digest(second))
+        second["data"]["registration_date"] = "2020-01-01T00:00:00"
+        self.assertNotEqual(resolver.comparison_digest(first), resolver.comparison_digest(second))
+
+    def test_v2_comparison_migrates_without_false_history_or_changing_stored_result(self):
+        first = {"data": {
+            "nameservers": ["NS.EXAMPLE.COM"],
+            "nameserver_ips": {"NS.EXAMPLE.COM": ["192.0.2.1"]},
+            "registration_date": "2020-01-01T00:00:00+00:00",
+            "entities": {"registrar": [{"email": "b@example.com", "emails": ["b@example.com", "a@example.com"]}]},
+        }}
+        second = {"data": {
+            "nameservers": ["ns.example.com"],
+            "nameserver_ips": {"ns.example.com": ["192.0.2.1"]},
+            "registration_date": "2019-12-31T19:00:00-05:00",
+            "entities": {"registrar": [{"email": "a@example.com", "emails": ["a@example.com", "b@example.com"]}]},
+        }}
+        payload = resolver.json_payload(resolver.normalize(first))
+        old = {"ran": {"S": "2026-01-01"}, "comparison_version": {"N": "2"},
+               "digest": {"S": resolver.hashlib.sha256(payload.encode()).hexdigest()},
+               "result": {"S": payload}}
+        db, storage = Mock(), Mock()
+        with patch.dict(os.environ, ENV), patch.object(resolver, "dynamodb", db), \
+             patch.object(resolver, "s3", storage):
+            resolver.save("example.com", second, "2026-01-02", old)
+        db.transact_write_items.assert_not_called()
+        storage.put_object.assert_not_called()
+        item = db.put_item.call_args.kwargs["Item"]
+        self.assertEqual(item["result"], old["result"])
+        self.assertEqual(item["comparison_version"], {"N": "3"})
+        self.assertEqual(item["digest"]["S"], resolver.comparison_digest(second))
+
     def test_normalizes_nested_unordered_fields_and_ignores_database_timestamp(self):
         first = {"status": "found", "data": {
             "status": ["active", "locked"],

@@ -24,7 +24,7 @@ last_bootstrap_check = 0.0
 INTERVAL = 10
 BOOTSTRAP_CHECK_SECONDS = 3600
 INLINE_LIMIT = 300_000
-COMPARISON_VERSION = "2"
+COMPARISON_VERSION = "3"
 UNORDERED_FIELDS = {
     "nameservers", "status", "events", "public_ids", "links", "notices",
     "remarks", "redacted", "dnssec_ds_data", "dnssec_key_data", "networks", "autnums",
@@ -172,18 +172,47 @@ def json_payload(value):
 
 def normalize(value, field="", parent="", comparison=False):
     if isinstance(value, dict):
+        if comparison and field == "nameserver_ips":
+            entries = [[key.lower(), normalize(item, key, field, comparison)]
+                       for key, item in value.items()]
+            return sorted(entries, key=json_payload)
         database_event = (comparison and field == "events"
                           and str(value.get("action", "")).strip().lower() == "last update of rdap database")
-        return {
+        result = {
             key: normalize(item, key, field, comparison)
             for key, item in value.items()
             if not (database_event and key == "date")
         }
+        if comparison and parent == "entities":
+            for primary, plural in (("email", "emails"), ("tel", "phones")):
+                contacts = result.get(plural)
+                if isinstance(contacts, list):
+                    contacts.sort(key=json_payload)
+                    if contacts and result.get(primary) in contacts:
+                        result[primary] = contacts[0]
+            for name in ("fax", "websites", "contact_uris"):
+                if isinstance(result.get(name), list):
+                    result[name].sort(key=json_payload)
+        return result
     if isinstance(value, list):
         items = [normalize(item, field, parent, comparison) for item in value]
+        if comparison and field == "nameservers":
+            items = [item.lower() if isinstance(item, str) else item for item in items]
         if field in UNORDERED_FIELDS or parent in ("entities", "nameserver_ips"):
             items.sort(key=json_payload)
         return items
+    if comparison and (field in ("registration_date", "expiration_date", "last_changed_date")
+                       or (field == "date" and parent == "events")):
+        if isinstance(value, str):
+            try:
+                parsed = datetime.datetime.fromisoformat(value)
+            except ValueError:
+                logger.warning("Cannot normalize RDAP date %r in %s", value, field)
+                return value
+        else:
+            parsed = value
+        if isinstance(parsed, datetime.datetime) and parsed.utcoffset() is not None:
+            return parsed.astimezone(datetime.timezone.utc).isoformat()
     return value
 
 

@@ -126,6 +126,12 @@ regional table ARNs.
 JSON object keys and unordered RDAP lists (including nameservers, statuses,
 events, entities, links, and DNSSEC records) are sorted recursively. Text
 descriptions and other lists whose order can matter retain their order.
+For comparison, nameserver names are case-insensitive, timezone-aware event
+and registration dates are converted to UTC, and entity contact lists are
+unordered. Because whoisit derives `email` and `tel` from the first contact
+in each list, changing only which listed contact appears first does not count
+as a change. These comparison rules do not alter the stored values; timestamps
+without a timezone are not assumed to be UTC.
 The date of a `last update of RDAP database` event is retained in the stored
 result but excluded from the comparison digest; registration, expiration,
 and other event dates still count as changes. When the digest is unchanged,
