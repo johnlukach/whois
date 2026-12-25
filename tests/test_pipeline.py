@@ -4,7 +4,9 @@ import json
 import os
 import sys
 import unittest
-from unittest.mock import Mock, patch
+import zipfile
+from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
@@ -302,6 +304,19 @@ class ResolverTests(unittest.TestCase):
              patch.object(resolver.time, "monotonic", return_value=4000):
             resolver.load_bootstrap()
 
+    def test_bootstrap_refresh_failure_uses_packaged_data_on_cold_start(self):
+        storage = Mock()
+        storage.get_object.side_effect = ClientError({"Error": {"Code": "SlowDown", "Message": "error"}}, "GetObject")
+        with patch.dict(os.environ, ENV), patch.object(resolver, "s3", storage), \
+             patch.object(resolver.whoisit, "is_bootstrapped", return_value=False), \
+             patch.object(Path, "read_text", return_value="packaged"), \
+             patch.object(resolver.whoisit, "load_bootstrap_data") as load, \
+             patch.object(resolver.whoisit, "bootstrap_is_older_than", return_value=False), \
+             patch.object(resolver, "last_bootstrap_check", 0), \
+             patch.object(resolver.time, "monotonic", return_value=4000):
+            resolver.load_bootstrap()
+        load.assert_called_once_with("packaged")
+
     def test_bad_refresh_restores_the_previous_bootstrap(self):
         storage = Mock()
         storage.get_object.return_value = {"Body": io.BytesIO(b"bad")}
@@ -413,11 +428,35 @@ class BootstrapTests(unittest.TestCase):
         with patch.dict(os.environ, {"BUCKET_USE1": "east", "BUCKET_USE2": "ohio", "BUCKET_USW2": "west"}), \
              patch.object(bootstrap.boto3, "client", side_effect=client), \
              patch.object(bootstrap.whoisit, "bootstrap"), patch.object(bootstrap.whoisit, "clear_bootstrapping"), \
-             patch.object(bootstrap.whoisit, "save_bootstrap_data", return_value='{"timestamp":1}'):
+             patch.object(bootstrap.whoisit, "save_bootstrap_data", return_value='{"timestamp":1}'), \
+             patch.object(bootstrap, "update_resolver_package") as update:
             bootstrap.handler({}, None)
         self.assertEqual(set(clients), {"us-east-1", "us-east-2", "us-west-2"})
         for client_mock in clients.values():
             self.assertEqual(client_mock.put_object.call_args.kwargs["Body"], b'{"timestamp":1}')
+        self.assertEqual(update.call_args_list, [
+            call("us-east-1", b'{"timestamp":1}'),
+            call("us-west-2", b'{"timestamp":1}'),
+        ])
+
+    def test_updates_resolver_zip_with_bootstrap_data(self):
+        source = io.BytesIO()
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("resolver.py", "handler = None")
+            archive.writestr("bootstrap_data.json", b'{"old":true}')
+        client = Mock()
+        client.get_function.return_value = {"Code": {"Location": "https://package"}}
+        with patch.object(bootstrap.boto3, "client", return_value=client), \
+             patch.object(bootstrap.urllib.request, "urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = source.getvalue()
+            bootstrap.update_resolver_package("us-east-1", b'{"new":true}')
+        client.update_function_code.assert_called_once()
+        updated = zipfile.ZipFile(io.BytesIO(
+            client.update_function_code.call_args.kwargs["ZipFile"]
+        ))
+        self.assertEqual(updated.read("bootstrap_data.json"), b'{"new":true}')
+        self.assertEqual(updated.read("resolver.py"), b"handler = None")
+        client.get_waiter.assert_called_once_with("function_updated")
 
 
 if __name__ == "__main__":

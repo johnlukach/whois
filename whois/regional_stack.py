@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from aws_cdk import (
     Duration,
     RemovalPolicy,
@@ -66,6 +68,7 @@ class RegionalStack(Stack):
         layer = lambda_.LayerVersion(
             self, "whoisit", layer_version_name="whoisit",
             code=lambda_.Code.from_bucket(package_bucket, "whoisit.zip"),
+            description=f"DuckDB package deployment {datetime.now(UTC):%Y-%m-%d}",
             compatible_architectures=[lambda_.Architecture.ARM_64],
             compatible_runtimes=[lambda_.Runtime.PYTHON_3_13],
         )

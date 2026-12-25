@@ -7,6 +7,7 @@ import logging
 import os
 import random
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import boto3
@@ -29,6 +30,7 @@ UNORDERED_FIELDS = {
     "nameservers", "status", "events", "public_ids", "links", "notices",
     "remarks", "redacted", "dnssec_ds_data", "dnssec_key_data", "networks", "autnums",
 }
+PACKAGED_BOOTSTRAP = Path(__file__).with_name("bootstrap_data.json")
 
 
 def load_bootstrap():
@@ -38,11 +40,20 @@ def load_bootstrap():
         return
     try:
         response = s3.get_object(Bucket=os.environ["BUCKET_NAME"], Key="bootstrap/whoisit.json")
-    except (BotoCoreError, ClientError):
-        if not whoisit.is_bootstrapped():
-            raise
-        logger.exception("Could not refresh bootstrap data; using the last loaded copy")
+    except (BotoCoreError, ClientError) as error:
+        if whoisit.is_bootstrapped():
+            logger.exception("Could not refresh bootstrap data; using the last loaded copy")
+            last_bootstrap_check = now - BOOTSTRAP_CHECK_SECONDS + 300
+            return
+        try:
+            data = PACKAGED_BOOTSTRAP.read_text(encoding="utf-8")
+        except FileNotFoundError as package_error:
+            raise error from package_error
+        whoisit.load_bootstrap_data(data)
+        logger.warning("Could not load bootstrap data from S3; using the packaged copy", exc_info=True)
         last_bootstrap_check = now - BOOTSTRAP_CHECK_SECONDS + 300
+        if whoisit.bootstrap_is_older_than(days=3):
+            logger.warning("Bootstrap data is more than three days old")
         return
     data = response["Body"].read().decode("utf-8")
     previous = whoisit.save_bootstrap_data() if whoisit.is_bootstrapped() else None

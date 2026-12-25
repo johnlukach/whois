@@ -53,18 +53,23 @@ flowchart LR
   objects written before replication was enabled.
 - In `us-east-2`, `whois-bootstrap` downloads IANA bootstrap data daily at
   **10:00 UTC** and writes its serialized JSON to S3 in all three regions.
-  Workers read their local copy on cold start and refresh it at most once per
-  hour per execution environment. If the S3 request fails, a warm worker logs
-  the error, keeps its previous copy, and retries in five minutes. Invalid or
-  unreadable data fails the lookup; a previous copy is restored if parsing
-  fails. A cold worker cannot run without bootstrap data. Stale data over three
-  days old is logged.
+  Workers refresh from their regional S3 copy at most once per hour per
+  execution environment. On a cold start, if S3 is unavailable, the worker
+  loads the bootstrap JSON bundled with its Lambda package and retries S3 in
+  five minutes. A warm worker keeps its last loaded copy on refresh failure.
+  Invalid S3 data fails the lookup; a previous copy is restored if parsing
+  fails. Stale data over three days old is logged.
 
-No Redis, Memcached, DuckDB, or Lambda package update is needed for bootstrap
-data. The `whoisit.zip` layer comes from the existing regional StackSets package
-buckets and uses Python 3.13 on ARM64. Replacing the zip alone does not publish
-a new Lambda layer version; redeploy with a changed layer configuration to
-pick up a new package.
+No Redis, Memcached, or DuckDB service is needed for bootstrap data. The
+`whoisit.zip` layer comes from the existing regional StackSets package buckets
+and uses Python 3.13 on ARM64. Replacing the zip alone does not publish
+a new Lambda layer version. Each layer description includes the UTC deployment
+date, so a deploy on a later date changes the layer configuration and publishes
+a new version from the package zip. After the 10:00 UTC bootstrap refresh, the
+bootstrap Lambda updates each regional resolver package directly when the JSON
+changes, without a GitHub Actions deployment.
+CDK deployments stage the latest regional S3 JSON into the Lambda asset; if no
+S3 copy exists yet, deployment generates the JSON from whoisit.
 
 ## Lookup flow
 
@@ -231,6 +236,9 @@ cdk deploy WhoisTables Whois-us-east-1 Whois-us-west-2 WhoisBootstrap --profile 
 cdk deploy Whois-us-east-1 Whois-us-west-2 --exclusively --profile who --context enable_replication=true
 ```
 
+Before a CDK deployment, run `python scripts/prepare_bootstrap.py` to stage the
+current JSON in the Lambda package. The GitHub workflow runs this automatically.
+
 Do not submit work until both buckets have replication enabled. Then populate
 bootstrap data immediately instead of waiting for the daily schedule:
 
@@ -253,8 +261,8 @@ cdk deploy WhoisRunner --profile who \
 ```
 
 Set GitHub Actions secret `ROLE` to the `WhoisStack` OIDC role ARN. The
-workflow runs tests and deploys on pushes to `main` and monthly. The runner
-and deployed resources can incur charges.
+workflow runs tests and deploys on pushes to `main` and monthly.
+The runner and deployed resources can incur charges.
 
 Run local tests with `python -m pip install -r requirements.txt boto3
 'whoisit==4.1.0'` followed by `python -m unittest discover -s tests`.

@@ -10,6 +10,7 @@ env/
 venv/
 response.json
 bootstrap-response.json
+lambda/bootstrap_data.json
 
 # CDK asset staging directory
 .cdk.staging
