@@ -48,7 +48,7 @@ class BootstrapStack(Stack):
                        for region in ("us-east-1", "us-east-2", "us-west-2")],
         ))
         function.add_to_role_policy(iam.PolicyStatement(
-            actions=["lambda:GetFunction", "lambda:UpdateFunctionCode"],
+            actions=["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionCode"],
             resources=[f"arn:{self.partition}:lambda:{region}:{self.account}:function:whois-resolver"
                        for region in ("us-east-1", "us-west-2")],
         ))

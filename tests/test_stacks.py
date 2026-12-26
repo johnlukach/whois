@@ -52,7 +52,9 @@ class StackTests(unittest.TestCase):
         bootstrap.has_resource_properties("AWS::IAM::Policy", {
             "PolicyDocument": Match.object_like({
                 "Statement": Match.array_with([Match.object_like({
-                    "Action": ["lambda:GetFunction", "lambda:UpdateFunctionCode"],
+                    "Action": [
+                        "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionCode",
+                    ],
                 })]),
             }),
         })
