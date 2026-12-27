@@ -67,10 +67,10 @@ class RegionalStack(Stack):
         )
         layer = lambda_.LayerVersion(
             self, "whoisit", layer_version_name="whoisit",
-            code=lambda_.Code.from_bucket(package_bucket, "whoisit.zip"),
+            code=lambda_.Code.from_bucket(package_bucket, "python3.15/whoisit.zip"),
             description=f"DuckDB package deployment {datetime.now(UTC):%Y-%m-%d}",
             compatible_architectures=[lambda_.Architecture.ARM_64],
-            compatible_runtimes=[lambda_.Runtime.PYTHON_3_13],
+            compatible_runtimes=[lambda_.Runtime.PYTHON_3_15],
         )
         rate = dynamodb.Table(
             self, "rate", table_name="whois-rate",
@@ -86,7 +86,7 @@ class RegionalStack(Stack):
             dead_letter_queue=sqs.DeadLetterQueue(queue=dlq, max_receive_count=5),
         )
         code = lambda_.Code.from_asset("lambda", exclude=["__pycache__", "**/__pycache__/**", "**/*.pyc"])
-        common = dict(runtime=lambda_.Runtime.PYTHON_3_13, architecture=lambda_.Architecture.ARM_64,
+        common = dict(runtime=lambda_.Runtime.PYTHON_3_15, architecture=lambda_.Architecture.ARM_64,
                       code=code, memory_size=256)
         submitter = lambda_.Function(
             self, "whois", function_name="whois", handler="submitter.handler",

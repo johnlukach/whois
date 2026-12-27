@@ -61,8 +61,8 @@ flowchart LR
   fails. Stale data over three days old is logged.
 
 No Redis, Memcached, or DuckDB service is needed for bootstrap data. The
-`whoisit.zip` layer comes from the existing regional StackSets package buckets
-and uses Python 3.13 on ARM64. Replacing the zip alone does not publish
+`python3.15/whoisit.zip` layer comes from the existing regional StackSets package
+buckets and uses Python 3.15 on ARM64. Replacing the zip alone does not publish
 a new Lambda layer version. Each layer description includes the UTC deployment
 date, so a deploy on a later date changes the layer configuration and publishes
 a new version from the package zip. After the 10:00 UTC bootstrap refresh, the
@@ -224,7 +224,7 @@ polling continues while idle.
 
 ## Deployment
 
-The shared package buckets must already contain `whoisit.zip`. CDK bootstrap
+The shared package buckets must already contain `python3.15/whoisit.zip`. CDK bootstrap
 qualifier `lukach` and `/account/agent`, `/account/beta` SSM parameters are
 required in both lookup regions. On the first deployment, create global-table
 replicas without resource policies, then create both buckets before enabling

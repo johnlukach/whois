@@ -26,17 +26,17 @@ class BootstrapStack(Stack):
         packages = s3.Bucket.from_bucket_name(self, "packages", "packages-use2-lukach-io")
         layer = lambda_.LayerVersion(
             self, "whoisit", layer_version_name="whoisit",
-            code=lambda_.Code.from_bucket(packages, "whoisit.zip"),
+            code=lambda_.Code.from_bucket(packages, "python3.15/whoisit.zip"),
             description=f"DuckDB package deployment {datetime.now(UTC):%Y-%m-%d}",
             compatible_architectures=[lambda_.Architecture.ARM_64],
-            compatible_runtimes=[lambda_.Runtime.PYTHON_3_13],
+            compatible_runtimes=[lambda_.Runtime.PYTHON_3_15],
         )
         function = lambda_.Function(
             self, "bootstrap", function_name="whois-bootstrap",
             code=lambda_.Code.from_asset(
                 "lambda", exclude=["__pycache__", "**/__pycache__/**", "**/*.pyc"]
             ), handler="bootstrap.handler",
-            runtime=lambda_.Runtime.PYTHON_3_13, architecture=lambda_.Architecture.ARM_64,
+            runtime=lambda_.Runtime.PYTHON_3_15, architecture=lambda_.Architecture.ARM_64,
             memory_size=256, timeout=Duration.seconds(300), layers=[layer],
             environment={"BUCKET_USE2": bucket.bucket_name,
                          "BUCKET_USE1": f"whois-{self.account}-us-east-1",
